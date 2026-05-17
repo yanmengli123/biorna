@@ -80,11 +80,11 @@ pub async fn create_analysis(
     Extension(auth): Extension<AuthUser>,
     Json(req): Json<CreateAnalysisRequest>,
 ) -> Result<Json<AnalysisResponse>, ApiError> {
-    // 验证分析类型
-    let valid_types = ["qc", "kmer", "trim", "quantify", "de"];
+    // 验证分析类型 - MVP 阶段只支持 qc 和 kmer
+    let valid_types = ["qc", "kmer"];
     if !valid_types.contains(&req.analysis_type.as_str()) {
         return Err(ApiError::Validation(format!(
-            "无效的分析类型，支持: {}",
+            "无效的分析类型，当前支持: {}",
             valid_types.join(", ")
         )));
     }
@@ -218,6 +218,104 @@ pub async fn cancel_analysis(
         "status": "cancelled",
         "message": "分析任务已取消"
     })))
+}
+
+/// 获取 QC 分析详细结果
+pub async fn get_qc_result(
+    State(state): State<Arc<AppState>>,
+    Extension(auth): Extension<AuthUser>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let analysis = biorna_core::db::analysis_repo::AnalysisRepository::new(state.db.clone())
+        .get_by_id(id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("分析任务不存在".to_string()))?;
+
+    if analysis.user_id != auth.user_id && auth.role != "admin" {
+        return Err(ApiError::Forbidden);
+    }
+
+    if analysis.analysis_type != "qc" {
+        return Err(ApiError::Validation("该分析不是 QC 类型".to_string()));
+    }
+
+    // 从 qc_results 表查询
+    let result = sqlx::query!(
+        r#"
+        SELECT id, analysis_id, total_reads, total_bases, gc_content, avg_read_length,
+               n_content, quality_data, created_at
+        FROM qc_results
+        WHERE analysis_id = $1
+        "#,
+        id
+    )
+    .fetch_optional(&*state.db)
+    .await
+    .map_err(|e| ApiError::Internal(format!("查询 QC 结果失败: {}", e)))?;
+
+    match result {
+        Some(r) => Ok(Json(serde_json::json!({
+            "id": r.id,
+            "analysis_id": r.analysis_id,
+            "total_reads": r.total_reads,
+            "total_bases": r.total_bases,
+            "gc_content": r.gc_content,
+            "avg_read_length": r.avg_read_length,
+            "n_content": r.n_content,
+            "quality_data": r.quality_data,
+            "created_at": r.created_at.map(|t| t.to_rfc3339()),
+        }))),
+        None => Err(ApiError::NotFound("QC 结果不存在".to_string())),
+    }
+}
+
+/// 获取 K-mer 分析详细结果
+pub async fn get_kmer_result(
+    State(state): State<Arc<AppState>>,
+    Extension(auth): Extension<AuthUser>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let analysis = biorna_core::db::analysis_repo::AnalysisRepository::new(state.db.clone())
+        .get_by_id(id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("分析任务不存在".to_string()))?;
+
+    if analysis.user_id != auth.user_id && auth.role != "admin" {
+        return Err(ApiError::Forbidden);
+    }
+
+    if analysis.analysis_type != "kmer" {
+        return Err(ApiError::Validation("该分析不是 K-mer 类型".to_string()));
+    }
+
+    // 从 kmer_results 表查询
+    let result = sqlx::query!(
+        r#"
+        SELECT id, analysis_id, k_value, total_kmers, unique_kmers,
+               top_kmers, abundance_dist, gc_distribution, created_at
+        FROM kmer_results
+        WHERE analysis_id = $1
+        "#,
+        id
+    )
+    .fetch_optional(&*state.db)
+    .await
+    .map_err(|e| ApiError::Internal(format!("查询 K-mer 结果失败: {}", e)))?;
+
+    match result {
+        Some(r) => Ok(Json(serde_json::json!({
+            "id": r.id,
+            "analysis_id": r.analysis_id,
+            "k_value": r.k_value,
+            "total_kmers": r.total_kmers,
+            "unique_kmers": r.unique_kmers,
+            "top_kmers": r.top_kmers,
+            "abundance_distribution": r.abundance_dist,
+            "gc_distribution": r.gc_distribution,
+            "created_at": r.created_at.map(|t| t.to_rfc3339()),
+        }))),
+        None => Err(ApiError::NotFound("K-mer 结果不存在".to_string())),
+    }
 }
 
 /// 获取分析事件列表

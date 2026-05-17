@@ -50,15 +50,21 @@ impl From<biorna_core::db::models::FileRecord> for FileResponse {
     }
 }
 
-/// 上传文件
+/// 上传文件 - 使用临时文件避免内存溢出
 pub async fn upload_file(
     State(state): State<Arc<AppState>>,
     Extension(auth): Extension<AuthUser>,
     mut multipart: Multipart,
 ) -> Result<Json<FileResponse>, ApiError> {
-    let mut file_data: Option<Vec<u8>> = None;
     let mut file_name: Option<String> = None;
     let mut content_type: Option<String> = None;
+    let mut temp_path: Option<std::path::PathBuf> = None;
+    let mut file_size: u64 = 0;
+
+    // 创建临时目录
+    let temp_dir = std::path::PathBuf::from(&state.config.upload.temp_dir);
+    tokio::fs::create_dir_all(&temp_dir).await
+        .map_err(|e| ApiError::Internal(format!("创建临时目录失败: {}", e)))?;
 
     while let Some(field) = multipart.next_field().await.map_err(|e| {
         ApiError::Validation(format!("解析 multipart 失败: {}", e))
@@ -68,40 +74,73 @@ pub async fn upload_file(
         if name == "file" {
             file_name = field.file_name().map(|s| s.to_string());
             content_type = field.content_type().map(|s| s.to_string());
-            let data = field.bytes().await.map_err(|e| {
-                ApiError::Validation(format!("读取文件数据失败: {}", e))
-            })?;
-            file_data = Some(data.to_vec());
+
+            // 生成临时文件路径
+            let temp_file = temp_dir.join(format!("upload_{}", Uuid::new_v4()));
+            temp_path = Some(temp_file.clone());
+
+            // 流式写入临时文件
+            let mut stream = field;
+            let mut file = tokio::fs::File::create(&temp_file).await
+                .map_err(|e| ApiError::Internal(format!("创建临时文件失败: {}", e)))?;
+
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|e| {
+                    ApiError::Validation(format!("读取文件数据失败: {}", e))
+                })?;
+
+                file_size += chunk.len() as u64;
+
+                // 检查文件大小限制
+                let max_size = state.config.upload.max_size_mb * 1024 * 1024;
+                if file_size > max_size {
+                    // 清理临时文件
+                    let _ = tokio::fs::remove_file(&temp_file).await;
+                    return Err(ApiError::Validation(format!(
+                        "文件大小超过限制 (最大 {}MB)",
+                        state.config.upload.max_size_mb
+                    )));
+                }
+
+                use tokio::io::AsyncWriteExt;
+                file.write_all(&chunk).await
+                    .map_err(|e| ApiError::Internal(format!("写入文件失败: {}", e)))?;
+            }
         }
     }
 
-    let data = file_data.ok_or_else(|| ApiError::Validation("未找到文件".to_string()))?;
-    let name = file_name.ok_or_else(|| ApiError::Validation("未找到文件名".to_string()))?;
-
-    // 检查文件大小
-    let max_size = state.config.upload.max_size_mb * 1024 * 1024;
-    if data.len() as u64 > max_size {
-        return Err(ApiError::Validation(format!(
-            "文件大小超过限制 (最大 {}MB)",
-            state.config.upload.max_size_mb
-        )));
-    }
+    let name = file_name.ok_or_else(|| ApiError::Validation("未找到文件".to_string()))?;
+    let temp_file = temp_path.ok_or_else(|| ApiError::Validation("未找到文件".to_string()))?;
 
     // 检查用户存储配额
     let file_repo = biorna_core::db::file_repo::FileRepository::new(state.db.clone());
     let current_usage = file_repo.get_user_storage_usage(auth.user_id).await?;
     let user_repo = biorna_core::db::user_repo::UserRepository::new(state.db.clone());
     let within_quota = user_repo
-        .check_quota(auth.user_id, data.len() as i64)
+        .check_quota(auth.user_id, file_size as i64)
         .await?;
 
     if !within_quota {
+        let _ = tokio::fs::remove_file(&temp_file).await;
         return Err(ApiError::Validation("存储配额不足".to_string()));
     }
 
     // 计算 SHA256
+    use sha2::Digest;
     let mut hasher = Sha256::new();
-    hasher.update(&data);
+    let mut file = tokio::fs::File::open(&temp_file).await
+        .map_err(|e| ApiError::Internal(format!("打开文件失败: {}", e)))?;
+
+    use tokio::io::AsyncReadExt;
+    let mut buffer = vec![0u8; 8192];
+    loop {
+        let bytes_read = file.read(&mut buffer).await
+            .map_err(|e| ApiError::Internal(format!("读取文件失败: {}", e)))?;
+        if bytes_read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..bytes_read]);
+    }
     let checksum = hex::encode(hasher.finalize());
 
     // 检测文件类型
@@ -116,16 +155,18 @@ pub async fn upload_file(
         name
     );
 
-    // 上传到 MinIO
+    // 上传到 MinIO（使用文件路径）
     let content_type_str = content_type.unwrap_or_else(|| {
         biorna_core::bio::formats::get_content_type(&file_type).to_string()
     });
 
-    state
-        .storage
-        .upload(&storage_key, &data, &content_type_str)
+    state.storage
+        .upload_file(&storage_key, &temp_file, &content_type_str)
         .await
         .map_err(|e| ApiError::Internal(format!("文件上传失败: {}", e)))?;
+
+    // 清理临时文件
+    let _ = tokio::fs::remove_file(&temp_file).await;
 
     // 创建文件记录
     let file_record = file_repo
@@ -135,7 +176,7 @@ pub async fn upload_file(
             &name,
             &storage_key,
             &file_type_str,
-            data.len() as i64,
+            file_size as i64,
             Some(&checksum),
         )
         .await?;
@@ -147,7 +188,7 @@ pub async fn upload_file(
 
     // 更新用户存储使用量
     user_repo
-        .update_storage_usage(auth.user_id, current_usage + data.len() as i64)
+        .update_storage_usage(auth.user_id, current_usage + file_size as i64)
         .await?;
 
     let mut response = FileResponse::from(file_record);

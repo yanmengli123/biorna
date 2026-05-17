@@ -3,7 +3,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::models::{Analysis, AnalysisEvent};
+use super::models::{Analysis, AnalysisEvent, KmerResult, QcResult};
 
 pub struct AnalysisRepository {
     pool: PgPool,
@@ -311,6 +311,68 @@ impl AnalysisRepository {
             completed: stats.completed,
             failed: stats.failed,
         })
+    }
+
+    /// 插入 QC 分析结果
+    pub async fn insert_qc_result(
+        &self,
+        analysis_id: Uuid,
+        total_reads: i64,
+        total_bases: i64,
+        gc_content: f32,
+        avg_read_length: f32,
+        n_content: Option<f32>,
+        quality_data: serde_json::Value,
+    ) -> Result<QcResult, sqlx::Error> {
+        let result = sqlx::query_as!(
+            QcResult,
+            r#"
+            INSERT INTO qc_results (analysis_id, total_reads, total_bases, gc_content, avg_read_length, n_content, quality_data)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING id, analysis_id, total_reads, total_bases, gc_content, avg_read_length, n_content, quality_data, created_at
+            "#,
+            analysis_id,
+            total_reads,
+            total_bases,
+            gc_content,
+            avg_read_length,
+            n_content,
+            quality_data
+        )
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(result)
+    }
+
+    /// 插入 K-mer 分析结果
+    pub async fn insert_kmer_result(
+        &self,
+        analysis_id: Uuid,
+        k_value: i32,
+        total_kmers: i64,
+        unique_kmers: i64,
+        top_kmers: serde_json::Value,
+        abundance_dist: serde_json::Value,
+    ) -> Result<KmerResult, sqlx::Error> {
+        let result = sqlx::query_as!(
+            KmerResult,
+            r#"
+            INSERT INTO kmer_results (analysis_id, k_value, total_kmers, unique_kmers, top_kmers, abundance_dist)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING id, analysis_id, k_value, total_kmers, unique_kmers, top_kmers, abundance_dist, gc_distribution, created_at
+            "#,
+            analysis_id,
+            k_value,
+            total_kmers,
+            unique_kmers,
+            top_kmers,
+            abundance_dist
+        )
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(result)
     }
 }
 

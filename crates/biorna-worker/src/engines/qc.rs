@@ -148,6 +148,16 @@ impl AnalysisEngine for QcEngine {
 
         progress_callback(1.0, "QC 分析完成");
 
+        // 构建结构化数据用于写入 qc_results 表
+        let structured = serde_json::json!({
+            "total_reads": total_reads as i64,
+            "total_bases": total_bases as i64,
+            "gc_content": gc_content as f32,
+            "avg_read_length": avg_read_length as f32,
+            "n_content": n_content as f32,
+            "quality_data": quality_data,
+        });
+
         Ok(EngineOutput {
             summary,
             output_files: vec![OutputFile {
@@ -155,6 +165,7 @@ impl AnalysisEngine for QcEngine {
                 local_path: report_path.to_string_lossy().to_string(),
                 file_type: "json".to_string(),
             }],
+            structured_data: Some(structured),
         })
     }
 

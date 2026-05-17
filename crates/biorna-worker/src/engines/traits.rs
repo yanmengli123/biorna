@@ -25,6 +25,8 @@ pub enum EngineError {
 pub struct EngineOutput {
     pub summary: serde_json::Value,
     pub output_files: Vec<OutputFile>,
+    /// 结构化结果数据，用于写入专用结果表（qc_results / kmer_results）
+    pub structured_data: Option<serde_json::Value>,
 }
 
 #[derive(Debug)]

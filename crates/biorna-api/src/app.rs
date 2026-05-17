@@ -49,6 +49,8 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/api/analyses/:id", get(routes::analyses::get_analysis))
         .route("/api/analyses/:id/cancel", post(routes::analyses::cancel_analysis))
         .route("/api/analyses/:id/events", get(routes::analyses::list_events))
+        .route("/api/analyses/:id/qc-result", get(routes::analyses::get_qc_result))
+        .route("/api/analyses/:id/kmer-result", get(routes::analyses::get_kmer_result))
         // WebSocket 路由
         .route("/api/ws/analysis/:id", get(routes::ws::ws_handler))
         // 用户路由

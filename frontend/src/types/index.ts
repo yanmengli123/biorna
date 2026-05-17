@@ -101,7 +101,7 @@ export interface ApiError {
   request_id: string;
 }
 
-// 分析类型枚举
+// 分析类型枚举 - MVP 阶段只支持 qc 和 kmer
 export const AnalysisTypes = {
   qc: {
     label: "质量控制",
@@ -113,21 +113,10 @@ export const AnalysisTypes = {
     description: "统计 k-mer 丰度分布，识别高频序列模式",
     icon: "BarChart3",
   },
-  trim: {
-    label: "Read 修剪",
-    description: "去除低质量碱基和接头序列",
-    icon: "Scissors",
-  },
-  quantify: {
-    label: "表达定量",
-    description: "计算基因表达量（TPM、FPKM）",
-    icon: "Calculator",
-  },
-  de: {
-    label: "差异表达",
-    description: "识别差异表达基因，计算 log2FC 和 p-value",
-    icon: "TrendingUp",
-  },
+  // 以下类型待实现
+  // trim: { label: "Read 修剪", ... },
+  // quantify: { label: "表达定量", ... },
+  // de: { label: "差异表达", ... },
 } as const;
 
 export type AnalysisType = keyof typeof AnalysisTypes;

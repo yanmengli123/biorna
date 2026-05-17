@@ -115,6 +115,15 @@ impl AnalysisEngine for KmerEngine {
 
         progress_callback(1.0, "K-mer 分析完成");
 
+        // 构建结构化数据用于写入 kmer_results 表
+        let structured = serde_json::json!({
+            "k_value": k as i32,
+            "total_kmers": total_kmers as i64,
+            "unique_kmers": unique_kmers as i64,
+            "top_kmers": top_kmers,
+            "abundance_distribution": abundance_dist,
+        });
+
         Ok(EngineOutput {
             summary,
             output_files: vec![OutputFile {
@@ -122,6 +131,7 @@ impl AnalysisEngine for KmerEngine {
                 local_path: report_path.to_string_lossy().to_string(),
                 file_type: "json".to_string(),
             }],
+            structured_data: Some(structured),
         })
     }
 

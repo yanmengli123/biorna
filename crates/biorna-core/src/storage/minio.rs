@@ -5,6 +5,7 @@ use s3::creds::Credentials;
 use s3::region::Region;
 use std::path::Path;
 use tokio::fs;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub struct MinioStorage {
     bucket: Bucket,
@@ -48,11 +49,16 @@ impl MinioStorage {
     }
 
     pub async fn upload_file(&self, key: &str, file_path: &Path, content_type: &str) -> Result<(), String> {
-        let data = fs::read(file_path)
+        let mut file = fs::File::open(file_path)
             .await
-            .map_err(|e| format!("Failed to read file: {}", e))?;
+            .map_err(|e| format!("Failed to open file: {}", e))?;
 
-        self.upload(key, &data, content_type).await
+        self.bucket
+            .put_object_stream_with_content_type(&mut file, key, content_type)
+            .await
+            .map_err(|e| format!("Upload stream failed: {}", e))?;
+
+        Ok(())
     }
 
     pub async fn download(&self, key: &str) -> Result<Vec<u8>, String> {
@@ -65,17 +71,20 @@ impl MinioStorage {
     }
 
     pub async fn download_to_file(&self, key: &str, file_path: &Path) -> Result<(), String> {
-        let data = self.download(key).await?;
-
         if let Some(parent) = file_path.parent() {
             fs::create_dir_all(parent)
                 .await
                 .map_err(|e| format!("Failed to create directory: {}", e))?;
         }
 
-        fs::write(file_path, data)
+        let mut file = fs::File::create(file_path)
             .await
-            .map_err(|e| format!("Failed to write file: {}", e))?;
+            .map_err(|e| format!("Failed to create file: {}", e))?;
+
+        self.bucket
+            .get_object_stream(key, &mut file)
+            .await
+            .map_err(|e| format!("Download stream failed: {}", e))?;
 
         Ok(())
     }

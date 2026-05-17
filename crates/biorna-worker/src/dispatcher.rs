@@ -113,7 +113,48 @@ async fn try_process_task(
             }
 
             // 更新数据库
-            analysis_repo.set_result(analysis_id, output.summary, result_files).await?;
+            analysis_repo.set_result(analysis_id, output.summary.clone(), result_files).await?;
+
+            // 写入专用结果表
+            if let Some(ref structured) = output.structured_data {
+                match task_message.analysis_type.as_str() {
+                    "qc" => {
+                        let total_reads = structured["total_reads"].as_i64().unwrap_or(0);
+                        let total_bases = structured["total_bases"].as_i64().unwrap_or(0);
+                        let gc_content = structured["gc_content"].as_f64().unwrap_or(0.0) as f32;
+                        let avg_read_length = structured["avg_read_length"].as_f64().unwrap_or(0.0) as f32;
+                        let n_content = structured["n_content"].as_f64().map(|v| v as f32);
+                        let quality_data = structured["quality_data"].clone();
+
+                        analysis_repo.insert_qc_result(
+                            analysis_id,
+                            total_reads,
+                            total_bases,
+                            gc_content,
+                            avg_read_length,
+                            n_content,
+                            quality_data,
+                        ).await.map_err(|e| format!("写入 QC 结果失败: {}", e))?;
+                    }
+                    "kmer" => {
+                        let k_value = structured["k_value"].as_i64().unwrap_or(21) as i32;
+                        let total_kmers = structured["total_kmers"].as_i64().unwrap_or(0);
+                        let unique_kmers = structured["unique_kmers"].as_i64().unwrap_or(0);
+                        let top_kmers = structured["top_kmers"].clone();
+                        let abundance_dist = structured["abundance_distribution"].clone();
+
+                        analysis_repo.insert_kmer_result(
+                            analysis_id,
+                            k_value,
+                            total_kmers,
+                            unique_kmers,
+                            top_kmers,
+                            abundance_dist,
+                        ).await.map_err(|e| format!("写入 K-mer 结果失败: {}", e))?;
+                    }
+                    _ => {}
+                }
+            }
 
             analysis_repo
                 .add_event(analysis_id, "completed", Some("分析任务执行完成"), serde_json::json!({}))
@@ -137,15 +178,32 @@ async fn try_process_task(
             // 检查是否需要重试
             let analysis = analysis_repo.get_by_id(analysis_id).await?.unwrap();
 
+            // 先 ACK 当前消息，避免重复消费
+            let mut redis = state.redis.lock().await;
+            redis.ack(&msg_id).await?;
+
             if analysis.retry_count < analysis.max_retries {
+                // 增加重试次数
                 analysis_repo.increment_retry(analysis_id).await?;
-                analysis_repo.update_status(analysis_id, "pending").await?;
+
+                // 重新入队任务
+                let retry_task = biorna_core::queue::TaskMessage {
+                    analysis_id: analysis.id,
+                    analysis_type: analysis.analysis_type.clone(),
+                    priority: analysis.priority,
+                    input_file_keys: task_message.input_file_keys.clone(),
+                    parameters: analysis.parameters.clone(),
+                    user_id: analysis.user_id,
+                };
+
+                redis.enqueue(&retry_task).await
+                    .map_err(|e| format!("重试入队失败: {}", e))?;
 
                 analysis_repo
                     .add_event(analysis_id, "retry", Some(&format!("重试第 {} 次", analysis.retry_count + 1)), serde_json::json!({}))
                     .await?;
 
-                tracing::info!("[{}] Task {} will be retried", consumer_name, analysis_id);
+                tracing::info!("[{}] Task {} re-enqueued for retry", consumer_name, analysis_id);
             } else {
                 analysis_repo.set_error(analysis_id, &e).await?;
 
@@ -153,10 +211,6 @@ async fn try_process_task(
                     .add_event(analysis_id, "failed", Some(&format!("任务失败: {}", e)), serde_json::json!({}))
                     .await?;
             }
-
-            // ACK 消息（避免重复消费）
-            let mut redis = state.redis.lock().await;
-            redis.ack(&msg_id).await?;
         }
     }
 
