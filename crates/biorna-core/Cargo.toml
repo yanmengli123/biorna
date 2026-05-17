@@ -1,0 +1,58 @@
+[package]
+name = "biorna-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "BioRNA 核心库 - 共享数据模型、队列、存储、认证等"
+
+[dependencies]
+# 序列化
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# 数据库
+sqlx = { workspace = true }
+
+# Redis
+redis = { workspace = true }
+
+# 对象存储
+rust-s3 = { workspace = true }
+
+# 认证
+jsonwebtoken = { workspace = true }
+argon2 = { workspace = true }
+rand = { workspace = true }
+
+# 生物信息学
+needletail = { workspace = true }
+bio = { workspace = true }
+
+# 错误处理
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+
+# 日志
+tracing = { workspace = true }
+
+# UUID 和时间
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+# 并行和异步
+rayon = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+
+# 哈希
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+# 验证
+validator = { workspace = true }
+
+[features]
+default = []
+full = ["bio-algorithms"]
+bio-algorithms = []

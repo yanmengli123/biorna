@@ -1,0 +1,67 @@
+[package]
+name = "biorna-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "BioRNA 分析 Worker - 从队列消费任务并执行生信分析"
+
+[[bin]]
+name = "biorna-worker"
+path = "src/main.rs"
+
+[dependencies]
+# 本地依赖
+biorna-core = { path = "../biorna-core" }
+
+# 异步运行时
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+
+# 数据库
+sqlx = { workspace = true }
+
+# Redis
+redis = { workspace = true }
+
+# 序列化
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# 错误处理
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+
+# 日志和追踪
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# UUID 和时间
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+# 并行计算
+rayon = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+
+# 生物信息学库
+needletail = { workspace = true }
+noodles = { workspace = true }
+bio = { workspace = true }
+
+# 对象存储
+rust-s3 = { workspace = true }
+
+# 文件处理
+tempfile = { workspace = true }
+tokio-util = { workspace = true }
+
+# 哈希
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+# 配置
+dotenvy = { workspace = true }
+
+[features]
+default = []

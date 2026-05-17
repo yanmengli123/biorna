@@ -1,0 +1,33 @@
+[package]
+name = "biorna-migration"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "BioRNA 数据库迁移工具 - 执行 SQL 迁移脚本"
+
+[[bin]]
+name = "biorna-migration"
+path = "src/main.rs"
+
+[dependencies]
+# 数据库
+sqlx = { workspace = true }
+
+# 异步运行时
+tokio = { workspace = true }
+
+# 错误处理
+anyhow = { workspace = true }
+
+# 日志
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# 配置
+dotenvy = { workspace = true }
+
+# 文件处理
+tokio-util = { workspace = true }
+
+[features]
+default = []

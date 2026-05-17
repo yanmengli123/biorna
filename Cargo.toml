@@ -1,0 +1,134 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/biorna-api",
+    "crates/biorna-worker",
+    "crates/biorna-core",
+    "crates/biorna-migration",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/your-org/biorna"
+
+# ============================================================
+# 共享依赖版本
+# ============================================================
+[workspace.dependencies]
+# Web 框架
+axum = { version = "0.7", features = ["multipart", "ws", "macros", "json"] }
+axum-extra = { version = "0.9", features = ["typed-header"] }
+tower = { version = "0.4", features = ["full"] }
+tower-http = { version = "0.5", features = ["cors", "limit", "trace", "fs"] }
+
+# 异步运行时
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+
+# 数据库
+sqlx = { version = "0.7", features = [
+    "runtime-tokio",
+    "tls-rustls",
+    "postgres",
+    "uuid",
+    "chrono",
+    "json",
+    "migrate",
+    "macros",
+] }
+
+# Redis
+redis = { version = "0.25", features = [
+    "tokio-comp",
+    "connection-manager",
+    "streams",
+    "tokio-native-tls-comp",
+] }
+
+# 序列化
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+
+# 认证
+jsonwebtoken = "9"
+argon2 = { version = "0.5", features = ["std"] }
+rand = "0.8"
+
+# 生物信息学库
+needletail = "0.5"
+noodles = { version = "0.67", features = [
+    "bam",
+    "sam",
+    "bai",
+    "gff",
+    "bed",
+    "fasta",
+    "fastq",
+] }
+bio = "2.0"
+rust-htslib = { version = "0.47", optional = true }
+
+# 对象存储
+rust-s3 = { version = "0.35", features = ["tokio-rustls-tls"] }
+
+# 错误处理
+anyhow = "1"
+thiserror = "1"
+
+# 日志和追踪
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-opentelemetry = "0.22"
+opentelemetry = { version = "0.21", features = ["metrics"] }
+
+# UUID 和时间
+uuid = { version = "1", features = ["v4", "serde", "fast-rng"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+# 并行计算
+rayon = "1.8"
+async-trait = "0.1"
+
+# 哈希
+sha2 = "0.10"
+hex = "0.4"
+
+# 文件处理
+tempfile = "3"
+tokio-util = { version = "0.7", features = ["io"] }
+futures = "0.3"
+
+# 配置
+dotenvy = "0.15"
+config = "0.13"
+
+# HTTP 客户端（用于健康检查等）
+reqwest = { version = "0.11", features = ["json"] }
+
+# 验证
+validator = { version = "0.16", features = ["derive"] }
+
+# 限流
+governor = "0.6"
+
+# ============================================================
+# 默认成员配置
+# ============================================================
+[profile.dev]
+opt-level = 0
+debug = true
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.release.package."*"]
+opt-level = 3

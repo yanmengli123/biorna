@@ -1,0 +1,64 @@
+# BioRNA Worker Dockerfile
+# 多阶段构建
+
+# ============================================================
+# Stage 1: Chef - 安装 cargo-chef
+# ============================================================
+FROM rust:1.75-bookworm as chef
+RUN cargo install cargo-chef
+WORKDIR /app
+
+# ============================================================
+# Stage 2: Planner - 生成依赖配方
+# ============================================================
+FROM chef as planner
+COPY . .
+RUN cargo chef prepare --recipe-path recipe.json
+
+# ============================================================
+# Stage 3: Builder - 构建应用
+# ============================================================
+FROM chef as builder
+
+# 安装编译依赖
+RUN apt-get update && apt-get install -y \
+    pkg-config \
+    libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# 构建依赖（利用缓存）
+COPY --from=planner /app/recipe.json recipe.json
+RUN cargo chef cook --release --recipe-path recipe.json --bin biorna-worker
+
+# 构建应用
+COPY . .
+RUN cargo build --release --bin biorna-worker
+
+# ============================================================
+# Stage 4: Runtime - 运行时镜像
+# ============================================================
+FROM debian:bookworm-slim as runtime
+
+RUN apt-get update && apt-get install -y \
+    ca-certificates \
+    libssl3 \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# 创建非 root 用户
+RUN groupadd -r biorna && useradd -r -g biorna -d /app -s /sbin/nologin biorna
+
+WORKDIR /app
+
+# 复制二进制文件
+COPY --from=builder /app/target/release/biorna-worker /app/biorna-worker
+
+# 复制迁移文件
+COPY migrations /app/migrations
+
+# 创建必要目录
+RUN mkdir -p /tmp/biorna-uploads && chown -R biorna:biorna /app /tmp/biorna-uploads
+
+USER biorna
+
+ENTRYPOINT ["/app/biorna-worker"]

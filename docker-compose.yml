@@ -1,0 +1,84 @@
+# BioRNA Docker Compose 配置
+# 只包含 BioRNA 专用的 Redis 和 MinIO
+# PostgreSQL 使用现有的 grc_postgres 容器（端口 5433）
+
+version: '3.8'
+
+services:
+  # ============================================================
+  # Redis - 用于缓存、任务队列、Pub/Sub
+  # ============================================================
+  biorna-redis:
+    image: redis:7-alpine
+    container_name: biorna-redis
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --requirepass ${REDIS_PASSWORD:-biorna_redis_pass}
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    volumes:
+      - biorna_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-biorna_redis_pass}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - biorna-network
+
+  # ============================================================
+  # MinIO - S3 兼容对象存储，用于存储 FASTQ/BAM 等大文件
+  # ============================================================
+  biorna-minio:
+    image: minio/minio:latest
+    container_name: biorna-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "${MINIO_API_PORT:-9002}:9000"    # API 端口
+      - "${MINIO_CONSOLE_PORT:-9003}:9001" # Console 端口
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-biorna_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-biorna_minio_pass}
+    volumes:
+      - biorna_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - biorna-network
+
+  # ============================================================
+  # MinIO 初始化 - 创建 bucket
+  # ============================================================
+  biorna-minio-init:
+    image: minio/mc:latest
+    container_name: biorna-minio-init
+    depends_on:
+      biorna-minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set biorna http://biorna-minio:9000 ${MINIO_ROOT_USER:-biorna_admin} ${MINIO_ROOT_PASSWORD:-biorna_minio_pass};
+      mc mb --ignore-existing biorna/${MINIO_BUCKET:-biorna-files};
+      mc anonymous set download biorna/${MINIO_BUCKET:-biorna-files};
+      echo 'MinIO bucket 创建完成';
+      "
+    networks:
+      - biorna-network
+
+volumes:
+  biorna_redis_data:
+    driver: local
+  biorna_minio_data:
+    driver: local
+
+networks:
+  biorna-network:
+    driver: bridge
